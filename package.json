@@ -1,7 +1,7 @@
 {
   "type": "module",
   "name": "plugins-hub-millennium",
-  "version": "1.0",
+  "version": "1.1",
   "description": "Adds one plug tab to Steam Big Picture's Quick Access menu with the panels of your Millennium plugins, and lets you choose the tab game pages open on.",
   "author": "DevsNate",
   "license": "GPL-2.0-only",

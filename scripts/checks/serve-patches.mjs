@@ -1,41 +1,44 @@
-// Applies backend/main.lua's patch to the installed Steam client's sp.js the way
-// Millennium's loopback engine does, then checks the patched tab: the file still
-// parses, the tab is inside the array Steam builds, and its panel shows the
+// Applies backend/main.lua's patches to the installed Steam client's UI code (one
+// sp.js until December 2026, hashed chunk~*.js files since) the way Millennium's
+// loopback engine does, then checks them: each find matches once in one file, that
+// file still parses, the view expands for the hub's tab, game pages fall back to
+// the saved tab, and the hub's tab is inside the array Steam builds and shows the
 // frontend's HubPanel, waiting for it if it hasn't loaded yet.
 // Set STEAM_PATH if Steam isn't in the default folder.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runBackend } from './lib/patches.mjs';
 
 const steam = process.env.STEAM_PATH ?? 'C:/Program Files (x86)/Steam';
-const spPath = join(steam, 'steamui/sp.js');
-if (!existsSync(spPath)) {
-  console.log(`Serve patch check skipped: no ${spPath}.`);
+const uiPath = join(steam, 'steamui');
+const patches = runBackend(readFileSync(fileURLToPath(new URL('../../backend/main.lua', import.meta.url)), 'utf8')).patches;
+const uiFiles = existsSync(uiPath) ? readdirSync(uiPath).filter((name) => patches.some((patch) => new RegExp(patch.file).test(name))) : [];
+if (!uiFiles.length) {
+  console.log(`Serve patch check skipped: no Steam UI chunks in ${uiPath}.`);
   process.exit(0);
 }
-
-const source = readFileSync(fileURLToPath(new URL('../../backend/main.lua', import.meta.url)), 'utf8');
-const patches = runBackend(source).patches;
-const original = readFileSync(spPath, 'utf8');
+for (const patch of patches) {
+  assert.ok(new RegExp(patch.file).test('chunk~5ad53110ba.js'), 'the hashed chunk names');
+  assert.ok(!new RegExp(patch.file).test('chunk~5ad53110ba.css'), 'scripts only');
+}
 
 // Millennium's re2_to_rust_rep; JS replacement strings share Rust's `$N` and `$$`.
 const replacement = (text) => text.replace(/\$|\\(\d)/g, (match, digit) => (digit ? `$${digit}` : '$$'));
-let patched = original;
-// Newer Steam builds slide the browser view out for a menu on any tab, so there the
-// patch that adds the hub's tab to that condition has nothing to do.
-const BROWSER_VIEW_EXPAND = 1;
-const expandsForAnyMenu = /([\w$]+)=W\([\w$]+\?\?void 0\),([\w$]+)=[\w$]+\|\|\1,/.test(original);
-const regions = patches.map((patch, index) => {
-  assert.ok(new RegExp(patch.file).test('https://steamloopback.host/sp.js'));
-  const matches = [...patched.matchAll(new RegExp(patch.find, 'g'))];
-  if (index === BROWSER_VIEW_EXPAND && matches.length === 0 && expandsForAnyMenu) {
-    console.log('This Steam already slides the browser view out for every menu; that patch is skipped.');
-    return null;
-  }
-  assert.equal(matches.length, 1, `find must match exactly once: ${patch.find}`);
-  const [found] = matches;
+
+// Each patch finds its code in exactly one of Steam's files.
+const files = new Map();
+const read = (name) => files.get(name) ?? files.set(name, readFileSync(join(uiPath, name), 'utf8')).get(name);
+const originals = new Map();
+const regions = patches.map((patch) => {
+  const hits = uiFiles.filter((name) => new RegExp(patch.file).test(name))
+    .flatMap((name) => [...read(name).matchAll(new RegExp(patch.find, 'g'))].map((found) => ({ name, found })));
+  assert.equal(hits.length, 1, `find must match exactly once: ${patch.find}`);
+  const [{ name, found }] = hits;
+  if (!originals.has(name)) originals.set(name, files.get(name));
   assert.ok(found[0].length < 8192, 'find must stay inside its code');
   let region = found[0];
   for (const { match, replace } of patch.transforms) {
@@ -47,16 +50,38 @@ const regions = patches.map((patch, index) => {
     region = region.replace(new RegExp(match, 'g'), replacement(replace));
   }
   assert.notEqual(region, found[0]);
-  patched = patched.slice(0, found.index) + region + patched.slice(found.index + found[0].length);
+  const text = files.get(name);
+  files.set(name, text.slice(0, found.index) + region + text.slice(found.index + found[0].length));
   return region;
 });
-new Function(patched);
 
-// The view expands for the hub as it does for voice chat, in both forms of the menu.
-for (const expand of regions.slice(1, 3).filter(Boolean)) {
-  const condition = /&&\(([\w$]+)==[\w$]+\.[\w$]+\.VoiceChat\|\|([\w$]+)==998\)$/.exec(expand);
-  assert.ok(condition && condition[1] === condition[2], `the condition must cover both tabs: ${expand}`);
+// Millennium parses each patched file and reverts every plugin's patches to it on a
+// syntax error. Chunk files are ES modules.
+const tmp = mkdtempSync(join(tmpdir(), 'plugins-hub-serve-'));
+process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
+for (const name of originals.keys()) {
+  const file = join(tmp, `${name.replace(/[^\w.-]/g, '_')}.mjs`);
+  writeFileSync(file, files.get(name));
+  assert.doesNotThrow(() => execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' }), `the patched ${name} must parse`);
 }
+
+// Steam expands the view while the Friends flag is set and Friends is the open tab,
+// in both forms of the menu. The hub's tab adds itself to that; Steam's condition
+// stays as it is, and every hook still runs on every render.
+const steamCode = [...originals.values()].join('\n');
+const escape = (name) => name.replace(/\$/g, '\\$');
+regions.slice(1, 3).forEach((expand) => {
+  const call = /=\(\(t,f\)=>t==998\|\|f\)\(([\w$]+)\(\),[\w$]+\(\(\)=>[\w$.]+\.qamFriendsExpanded\)&&[\w$]+\)$/.exec(expand);
+  assert.ok(call, `the hub's tab must expand the view: ${expand.slice(-200)}`);
+  // The hook is the open tab's: Steam compares its result with Friends right there,
+  // and with its other tabs elsewhere in Quick Access.
+  assert.ok(new RegExp(`${escape(call[1])}\\(\\)(?:,[\\w$]+=[\\w$]+)?==[\\w$]+\\.Friends`).test(expand));
+  assert.ok(new RegExp(`${escape(call[1])}\\(\\)==[\\w$]+\\.Settings`).test(steamCode), 'the hook is the open tab');
+});
+const decide = (t, f) => ((t, f) => t == 998 || f)(t, f);
+assert.equal(decide(998, false), true, "the hub's tab");
+assert.equal(decide(7, true), true, "Steam's condition");
+assert.equal(decide(7, false), false, 'neither');
 const [region] = regions;
 
 // A game page opens on the saved tab only when its route names no tab, and the key
@@ -71,30 +96,18 @@ assert.equal(activeTab(undefined, saved('YourStuff')), 'YourStuff');
 assert.equal(activeTab('Community', saved('YourStuff')), 'Community', 'the tab in the route wins');
 assert.equal(activeTab(undefined, saved(null)), null, "nothing saved leaves Steam's default");
 
-// Fields wrap inside the hub only, and a plugin's own choice still wins.
-const wrap = /^([\w$]+)=([\w$]+)\?\?(\(([\w$]+)\.useContext\(window\.__pluginsHubWrap\?\?=\4\.createContext\(!1\)\)\?"shift-children-below":"keep-inline"\))/.exec(regions[4]);
-assert.ok(wrap, `fields must read the hub's context: ${regions[4]}`);
-assert.ok(regions[4].endsWith(`${wrap[4]}.useRef`), 'the React name must be the one the component uses');
-assert.ok(readFileSync(fileURLToPath(new URL('../../frontend/index.tsx', import.meta.url)), 'utf8').includes('window.__pluginsHubWrap ??= createContext(false)'));
-const fieldWrap = new Function(wrap[2], wrap[4], 'window', `return ${wrap[2]}??${wrap[3]};`);
-const fieldReact = (value) => ({ useContext: () => value, createContext: () => ({}) });
-assert.equal(fieldWrap(undefined, fieldReact(true), {}), 'shift-children-below');
-assert.equal(fieldWrap(undefined, fieldReact(false), {}), 'keep-inline', "outside the hub, Steam's default");
-assert.equal(fieldWrap('keep-inline', fieldReact(true), {}), 'keep-inline', "a plugin's choice wins");
-const fieldWindow = {};
-fieldWrap(undefined, fieldReact(false), fieldWindow);
-assert.ok(fieldWindow.__pluginsHubWrap, 'the context exists before the frontend has loaded');
-
-// Millennium v3.6.2 stops Steam from starting if the whole patch list outgrows a pipe
-// of about 4 KB, shared with every other plugin.
+// Millennium sends every plugin's patches to Steam's web helper; up to v3.6.2 a list
+// over about 4 KB stopped Steam from starting. Kept small all the same.
 const bytes = patches.reduce((sum, { file, find, transforms }) => sum + file.length + find.length + transforms.reduce((n, { match, replace }) => n + match.length + replace.length, 0), 0);
 assert.ok(bytes < 1500, `the patches must stay small: ${bytes} bytes`);
 
 // The tab and its wrapper, without Steam: a fake React and JSX runtime.
-const names = /^return ([\w$]+)\.useMemo\(\(\)=>\{ var W=/.exec(region);
+const names = /^return ([\w$]+)\.useMemo\(\(\)=>\{ var __pH=/.exec(region);
 assert.ok(names, 'the wrapper must be defined inside the useMemo');
-const jsxName = /tab:\(0,([\w$]+)\.jsx\)\(W,/.exec(region)[1];
-const wrapperSource = region.slice(region.indexOf('var W='), region.indexOf(';let ') + 1);
+const jsxName = /tab:\(0,([\w$]+)\.jsx\)\(__pH,/.exec(region)[1];
+const wrapperSource = region.slice(region.indexOf('var __pH='), region.indexOf(';let ') + 1);
+const wrapperArgs = `(${names[1]},${jsxName}));`;
+assert.ok(wrapperSource.endsWith(wrapperArgs), "the wrapper gets Steam's React and JSX runtime as arguments");
 const tabStart = region.lastIndexOf('{key:998');
 assert.ok(tabStart > 0, 'the tab must be in the array');
 const tabSource = region.slice(tabStart, region.lastIndexOf('].filter(Boolean)'));
@@ -138,4 +151,15 @@ assert.equal(Wrapper(tab.tab.props).type, HubIcon);
 assert.equal(effects.pop()(), undefined);
 assert.equal(listeners.size, 0);
 
-console.log('Serve patch check passed against the installed sp.js.');
+// Steam's minified names change between builds. Whatever React and the JSX runtime
+// are called, even a name the wrapper uses itself, the wrapper still renders.
+for (const name of ['w', 'r', 'l', 'P', 'f', 'a', 'R', 'J', 'W']) {
+  const other = name === 'J' ? 'R' : 'J';
+  const source = wrapperSource.slice(0, -wrapperArgs.length) + `(${name},${other}));`;
+  const win = { ...fakeWindow, PLUGIN_LIST: fakeWindow.PLUGIN_LIST };
+  const Renamed = new Function(name, other, 'window', `${source} return __pH;`)(React, jsx, win);
+  assert.equal(Renamed({ n: 'HubPanel' }).type, HubPanel, `React named ${name}`);
+  effects.pop();
+}
+
+console.log('Serve patch check passed against the installed Steam UI code.');

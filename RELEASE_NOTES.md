@@ -1,11 +1,10 @@
 One Quick Access tab in Steam Big Picture for the panels of all your [Millennium](https://steambrew.app) plugins.
 
-## Highlights
+## What's new in 1.1
 
-- The plug tab is part of Steam's own Quick Access menu from its first render.
-- Every Millennium plugin with a panel is listed as soon as it loads, including its title buttons.
-- Panels fit the Quick Access width, and dropdown menus stay fully on screen.
-- Default game page tab: game pages open straight on Activity, Your Stuff, Community or Game Info.
+- The tab opens wide, like Friends: your plugins are listed on the left, and the one you pick opens its panel on the right.
+- The hub remembers the last plugin you opened.
+- Works with Steam's December 2026 client, which split its UI code into new files.
 
 ## Install
 
@@ -15,5 +14,5 @@ One Quick Access tab in Steam Big Picture for the panels of all your [Millennium
 
 ## Requirements
 
-- A Starlight-capable Millennium (verified with v3.6.2).
-- Steam Big Picture mode.
+- Steam's client from December 2026 or later, in Big Picture mode.
+- A Starlight-capable Millennium (verified with v3.7.0).

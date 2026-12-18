@@ -6,33 +6,23 @@
  * maintained by its contributors. This modified work is distributed under GPLv2.
  */
 import {
-  ButtonItem,
   definePlugin,
   DialogButton,
   DropdownItem,
   ErrorBoundary,
+  Field,
   Focusable,
   Navigation,
   PanelSection,
   PanelSectionRow,
   staticClasses,
 } from 'millennium';
-import { cloneElement, createContext, isValidElement, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import type { Context, CSSProperties, ReactElement } from 'react';
+import { cloneElement, isValidElement, useMemo, useState, useSyncExternalStore } from 'react';
+import type { CSSProperties, ReactElement, ReactNode } from 'react';
 import { GAME_TAB_OPTIONS, migrateGameTab, readGameTab, writeGameTab } from './game-tab';
-import { BsGearFill, FaArrowLeft, FaPlug } from './icons';
+import { BsGearFill, FaPlug } from './icons';
 import { currentPanels, getRevision, panelName, subscribe, watchRegistry } from './registry';
 import type { PluginPanel } from './registry';
-
-declare global {
-  interface Window {
-    __pluginsHubWrap?: Context<boolean>;
-  }
-}
-
-// Read by Steam's field component, through backend/main.lua's patch: inside the hub,
-// a field moves its control under its label when the two don't fit side by side.
-const FieldWrap = (window.__pluginsHubWrap ??= createContext(false));
 
 const titleStyles: CSSProperties = {
   display: 'flex',
@@ -57,63 +47,103 @@ const openMillenniumSettings = () => {
   Navigation.CloseSideMenus();
 };
 
-const PanelView = ({ pluginName, panel, goBack }: { pluginName: string; panel: PluginPanel; goBack: () => void }) => (
-  <Focusable onCancelButton={goBack}>
+// The hub's tab is expanded like Friends (see backend/main.lua), and like Friends it
+// lays out a list beside the selected item. Steam limits a tab's panel to 300 px
+// and lifts that for Friends only, so the hub does the same for its own panel.
+// Title bars sit above the scroll areas, so nothing scrolls under them and they
+// need no background of their own. A theme's title background would stack on the
+// menu's (twice for a plugin title view that is itself a Title) and darken the bar.
+const PANEL_STYLES = `#quickaccess_content_998{max-width:unset}
+#quickaccess_content_998 .${staticClasses.Title}{background:transparent!important;box-shadow:none!important}`;
+const LIST_WIDTH = 240;
+// The space between the list and the panel. It sits inside the list's column,
+// so the two title bars meet and read as one bar across the panel.
+const COLUMN_GAP = 24;
+
+const columnStyles: CSSProperties = { display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' };
+const scrollStyles: CSSProperties = { flex: 1, minHeight: 0, overflowY: 'auto', paddingTop: '16px' };
+const listTitleStyles: CSSProperties = { ...titleStyles, paddingRight: `${16 + COLUMN_GAP}px` };
+const listScrollStyles: CSSProperties = { ...scrollStyles, paddingRight: `${COLUMN_GAP}px` };
+
+const PanelView = ({ pluginName, panel }: { pluginName: string; panel: PluginPanel }) => (
+  <Focusable style={columnStyles}>
     <Focusable className={staticClasses.Title} style={titleStyles}>
-      <DialogButton style={titleButtonStyles} onClick={goBack}>
-        <FaArrowLeft style={titleIconStyles} />
-      </DialogButton>
       {panel.titleView ?? <div style={{ flex: 0.9 }}>{panelName(pluginName, panel)}</div>}
     </Focusable>
-    <div style={{ height: '100%', paddingTop: '16px' }}>
+    <Focusable style={scrollStyles}>
       <ErrorBoundary>{panel.content}</ErrorBoundary>
-    </div>
+    </Focusable>
   </Focusable>
 );
 
-const PanelList = ({ panels, open }: { panels: [string, PluginPanel][]; open: (pluginName: string) => void }) => (
-  <>
-    <Focusable style={titleStyles} className={staticClasses.Title}>
+// Steam's button row is a Field around a button, as ButtonItem with layout="below"
+// draws it. Built here from those two, because Millennium's ButtonItem finds the
+// bare inner button in Steam's December 2026 code and loses the row's padding and
+// separator.
+const ListButton = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
+  <Field childrenLayout="below" childrenContainerWidth="max">
+    <DialogButton onClick={onClick}>{children}</DialogButton>
+  </Field>
+);
+
+const PanelList = ({ panels, active, open }: { panels: [string, PluginPanel][]; active?: string; open: (pluginName: string) => void }) => (
+  <Focusable style={columnStyles}>
+    <Focusable style={listTitleStyles} className={staticClasses.Title}>
       <div style={{ marginRight: 'auto', flex: 0.9 }}>Plugins</div>
       <DialogButton style={titleButtonStyles} onClick={openMillenniumSettings} onOKActionDescription="Millennium settings">
         <BsGearFill style={titleIconStyles} />
       </DialogButton>
     </Focusable>
-    <div style={{ paddingTop: '16px' }}>
+    <Focusable style={listScrollStyles}>
       <PanelSection>
         {panels.length ? (
           panels.map(([pluginName, panel]) => (
             <PanelSectionRow key={pluginName}>
-              <ButtonItem layout="below" onClick={() => open(pluginName)}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <ListButton onClick={() => open(pluginName)}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontWeight: pluginName === active ? 'bold' : undefined }}>
                   {sizedIcon(panel.icon)}
-                  <div>{panelName(pluginName, panel)}</div>
+                  <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{panelName(pluginName, panel)}</div>
                 </div>
-              </ButtonItem>
+              </ListButton>
             </PanelSectionRow>
           ))
         ) : (
           <PanelSectionRow>No configurable Millennium plugins were found.</PanelSectionRow>
         )}
       </PanelSection>
-    </div>
-  </>
+    </Focusable>
+  </Focusable>
 );
 
+// Kept while Steam runs, so the hub reopens on the plugin you had open.
+let lastOpened: string | null = null;
+
 const HubView = () => {
-  const [activeName, setActiveName] = useState<string | null>(null);
+  const [activeName, setActiveName] = useState<string | null>(lastOpened);
   const revision = useSyncExternalStore(subscribe, getRevision);
   const panels = useMemo(currentPanels, [revision]);
   const active = activeName ? panels.find(([pluginName]) => pluginName === activeName) : undefined;
+  const open = (pluginName: string) => {
+    lastOpened = pluginName;
+    setActiveName(pluginName);
+  };
 
-  useEffect(() => {
-    if (activeName && !active) setActiveName(null);
-  }, [active, activeName]);
-
-  return active ? (
-    <PanelView pluginName={active[0]} panel={active[1]} goBack={() => setActiveName(null)} />
-  ) : (
-    <PanelList panels={panels} open={setActiveName} />
+  return (
+    <Focusable flow-children="row" style={{ display: 'flex', height: '100%' }}>
+      <style>{PANEL_STYLES}</style>
+      <div style={{ width: `${LIST_WIDTH + COLUMN_GAP}px`, flexShrink: 0 }}>
+        <PanelList panels={panels} active={active?.[0]} open={open} />
+      </div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        {active ? (
+          <PanelView pluginName={active[0]} panel={active[1]} />
+        ) : (
+          <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.6 }}>
+            Select a plugin to open its panel
+          </div>
+        )}
+      </div>
+    </Focusable>
   );
 };
 
@@ -141,11 +171,9 @@ const HubSettings = () => {
 // Rendered by the tab backend/main.lua adds to Steam's Quick Access menu.
 export const HubIcon = FaPlug;
 export const HubPanel = () => (
-  <FieldWrap.Provider value={true}>
-    <ErrorBoundary>
-      <HubView />
-    </ErrorBoundary>
-  </FieldWrap.Provider>
+  <ErrorBoundary>
+    <HubView />
+  </ErrorBoundary>
 );
 
 watchRegistry();

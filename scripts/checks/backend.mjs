@@ -18,7 +18,7 @@ const { text, run, patches } = runBackend(source);
 assert.equal(text('type(plugin.on_load)'), 'function');
 run('plugin.on_load()');
 assert.equal(text('loaded'), '1', 'on_load must call millennium.ready()');
-assert.equal(patches.length, 5);
+assert.equal(patches.length, 4);
 
 if (!packed) {
   assert.ok(!existsSync(join(root, 'plugin.json')), 'plugin.json is the deprecated manifest');

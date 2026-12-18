@@ -1,5 +1,5 @@
 -- Plugins Hub backend: makes the hub one of Steam's own Quick Access tabs, and opens
--- game pages on the chosen tab, by patching Steam's code as sp.js is served. The
+-- game pages on the chosen tab, by patching Steam's UI code as it is served. The
 -- frontend supplies what the hub's tab shows and the setting.
 
 local logger = require("logger")
@@ -16,78 +16,72 @@ local TAB_KEY = "998"
 -- frontend has loaded. It is kept on window so React sees the same component if Steam
 -- rebuilds the array. Without vrLocation "quick-access-menu", the tab stays out of
 -- the VR dashboard.
-local TAB = [[{key:]] .. TAB_KEY .. [[,title:null,strTitle:"Plugins",tab:(0,\4.jsx)(W,{n:"HubIcon"}),panel:(0,\4.jsx)(W,{n:"HubPanel"}),vrLocation:"manual"}]]
-local WRAPPER = [[var W=window.__pluginsHubW||(window.__pluginsHubW=function(a){]]
-    .. [[var w=window,r=\1.useState(0)[1],l=w.PLUGIN_LIST&&w.PLUGIN_LIST["plugins-hub"],P=l&&l[a.n];]]
-    .. [[\1.useEffect(function(){if(P)return;var f=function(){r(1)};w.addEventListener("plugins-hub-ready",f);]]
+--
+-- Steam's minified names change between builds, and any of them can be the same as
+-- a name the wrapper uses. So the wrapper gets React and the JSX runtime as R and J,
+-- and its own names can't hide Steam's. __pH is not a name a minifier makes.
+local TAB = [[{key:]] .. TAB_KEY .. [[,title:null,strTitle:"Plugins",tab:(0,\4.jsx)(__pH,{n:"HubIcon"}),panel:(0,\4.jsx)(__pH,{n:"HubPanel"}),vrLocation:"manual"}]]
+local WRAPPER = [[var __pH=window.__pluginsHubW||(window.__pluginsHubW=function(R,J){return function(a){]]
+    .. [[var w=window,r=R.useState(0)[1],l=w.PLUGIN_LIST&&w.PLUGIN_LIST["plugins-hub"],P=l&&l[a.n];]]
+    .. [[R.useEffect(function(){if(P)return;var f=function(){r(1)};w.addEventListener("plugins-hub-ready",f);]]
     .. [[return function(){w.removeEventListener("plugins-hub-ready",f)}},[!P]);]]
-    .. [[return P?(0,\4.jsx)(P,{}):null});]]
+    .. [[return P?(0,J.jsx)(P,{}):null}}(\1,\4));]]
 
--- Only the first 348 px of the Quick Access view are on screen, and Steam centres
--- a dropdown's menu in all 854. For its voice chat tab, Steam slides the whole view
--- out while a menu is open, so the menu is fully visible. The hub's panels are in
--- the same position, so its tab gets the same treatment.
-local EXPAND_ON_MENU = {
+-- Quick Access is a narrow strip, except for Friends: there Steam expands the whole
+-- view, so the tab has room for its list and a chat beside it. The hub's tab is
+-- expanded the same way, always. Steam expands while the Friends flag is set and
+-- Friends is the open tab. \1 is Steam's hook for the open tab (the browser view
+-- compares its result straight away, the embedded one keeps it first). It is called
+-- once more next to Steam's own condition, so every hook runs on every render, and
+-- Steam's condition is kept as it is for the other tabs.
+local EXPAND = {
     {
-        match = [[&&([\w$]+)==([\w$]+\.[\w$]+\.VoiceChat)$]],
-        replace = [[&&(\1==\2||\1==]] .. TAB_KEY .. [[)]],
+        match = [[([\w$]+)(\(\)(?:,[\w$]+=[\w$]+)?==[\w$]+\.Friends,[\w$]+=)([\w$]+\(\(\)=>[\w$.]+\.qamFriendsExpanded\))&&([\w$]+)$]],
+        replace = [[\1\2((t,f)=>t==]] .. TAB_KEY .. [[||f)(\1(),\3&&\4)]],
     },
 }
-local EXPAND_CONDITION = [[,[\w$]+=[\w$]+\|\|[\w$]+&&[\w$]+==[\w$]+\.[\w$]+\.VoiceChat]]
+local FRIENDS_EXPANDED = [[.\)[\s\S]{0,900}?qamFriendsExpanded\)&&[\w$]+]]
+
+-- Steam's UI code was one sp.js until December 2026, and is split into hashed
+-- chunk~<hex>.js files since. Millennium matches this against the file name.
+local FILE = [[chunk~[0-9a-f]+\.js]]
 
 local patches = {
     -- The useMemo in Steam's Quick Access menu that builds its tabs.
     {
-        file = [[sp\.js]],
-        find = [[return [\w$]+\.useMemo\(\(\)=>\{let [\w$]+=\[[\w$]+&&\{key:[\w$]+\.[\w$]+\.VoiceChat,tab:\(0,[\w$]+\.jsx\)[\s\S]*?\]\.filter\(Boolean\)]],
+        file = FILE,
+        find = [[return [\w$]+\.useMemo\(\(\)=>\{let [\w$]+=\[[\w$]+&&\{key:[\w$.]+\.VoiceChat,tab:\(0,[\w$]+\.jsx\)[\s\S]*?\]\.filter\(Boolean\)]],
         transforms = {
             {
-                match = [[^return ([\w$]+)(\.useMemo\(\(\)=>\{)(let [\w$]+=\[[\w$]+&&\{key:[\w$]+\.[\w$]+\.VoiceChat,tab:\(0,)([\w$]+)([\s\S]*)\]\.filter\(Boolean\)$]],
+                match = [[^return ([\w$]+)(\.useMemo\(\(\)=>\{)(let [\w$]+=\[[\w$]+&&\{key:[\w$.]+\.VoiceChat,tab:\(0,)([\w$]+)([\s\S]*)\]\.filter\(Boolean\)$]],
                 -- The space ends \2: Millennium reads \2var as a group named 2var.
                 replace = [[return \1\2 ]] .. WRAPPER .. [[\3\4\5,]] .. TAB .. [[].filter(Boolean)]],
             },
         },
     },
-    -- When the menu is its own browser view (Big Picture). Newer Steam builds already
-    -- slide this view out for a menu on any tab; there this finds nothing, and
-    -- Millennium skips it.
+    -- When the menu is its own browser view (Big Picture).
     {
-        file = [[sp\.js]],
-        find = [[=[\w$]+\([\w$]+\?\?void 0\)]] .. EXPAND_CONDITION,
-        transforms = EXPAND_ON_MENU,
+        file = FILE,
+        find = [[QuickAccessMenuBrowserView]] .. FRIENDS_EXPANDED,
+        transforms = EXPAND,
     },
     -- When the menu is embedded in the Big Picture window.
     {
-        file = [[sp\.js]],
-        find = [[GetContextMenuManagerFromWindow\([^)]*\)\)]] .. EXPAND_CONDITION,
-        transforms = EXPAND_ON_MENU,
+        file = FILE,
+        find = [[QuickAccessMenuEmbedded]] .. FRIENDS_EXPANDED,
+        transforms = EXPAND,
     },
     -- A game page's tab is part of its route, and a route without one opens Steam's
     -- first tab. That is the only case this fills in, so the page opens on the saved
     -- tab from its first render, and the tab the user picks still wins. An id Steam
     -- doesn't show, such as a tab Family View blocks, also opens Steam's first tab.
     {
-        file = [[sp\.js]],
+        file = FILE,
         find = [[GamepadUI\.App\.Tab\([\w$,]+\),\[\]\)[^;]*;return[^;]*?,activeTab:[\w$]+]],
         transforms = {
             {
                 match = [[(,activeTab:[\w$]+)$]],
                 replace = [[\1??localStorage.getItem("plugins-hub.default-game-page-tab")]],
-            },
-        },
-    },
-    -- A panel is 300 px wide and a dropdown row's control at least 270, so a row that
-    -- keeps them side by side runs off the edge. Steam's own Quick Access dropdowns ask
-    -- for "shift-children-below", which moves the control under the label when it
-    -- doesn't fit. Inside the hub (see fieldWrap in the frontend) that is what a field
-    -- gets unless the plugin chose. Everywhere else, Steam's default stays.
-    {
-        file = [[sp\.js]],
-        find = [[[\w$]+=[\w$]+\?\?"keep-inline"[^;]*?[\w$]+\.useRef]],
-        transforms = {
-            {
-                match = [[^([\w$]+=[\w$]+\?\?)"keep-inline"([^;]*?([\w$]+)\.useRef)$]],
-                replace = [[\1(\3.useContext(window.__pluginsHubWrap??=\3.createContext(!1))?"shift-children-below":"keep-inline")\2]],
             },
         },
     },
