@@ -13,6 +13,8 @@ Open Quick Access in Big Picture and select the plug tab. It opens wide, like Fr
 
 Open **Plugins Hub** in the list to choose the tab game pages open on: Steam Default, Activity, Your Stuff, Community or Game Info.
 
+If Steam blocks browser storage, game pages open on Steam's default tab. A new tab preference takes effect once the hub can save it.
+
 ## Features
 - The tab is part of Steam's own Quick Access menu from its first render.
 - Opens wide like Friends, with the plugin list beside the open panel; it remembers the last plugin you opened.
@@ -22,7 +24,7 @@ Open **Plugins Hub** in the list to choose the tab game pages open on: Steam Def
 ## Installation
 1. Install [Millennium](https://steambrew.app)
 2. Download the latest release from [Releases](https://github.com/DevsNate/PluginsHub-Millennium/releases)
-3. Copy `plugins-hub.star` into `Steam/millennium/plugins` (requires Steam's client from December 2026 or later and a Starlight-capable Millennium, verified with v3.7.0)
+3. Copy `plugins-hub.star` into `Steam/millennium/plugins` (requires Steam's client from December 2026 or later and a Starlight-capable Millennium)
 4. Restart Steam and enable Plugins Hub in Millennium's plugin settings
 
 ### For plugin authors

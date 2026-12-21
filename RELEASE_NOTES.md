@@ -14,4 +14,6 @@ One Quick Access tab in Steam Big Picture for the panels of all your [Millennium
 ## Requirements
 
 - Steam's client from December 2026 or later, in Big Picture mode.
-- A Starlight-capable Millennium (verified with v3.7.0).
+- A Starlight-capable Millennium.
+
+Tested on Windows with Steam build 1797451042 and a local build of Millennium 3.8.0.
