@@ -22,9 +22,9 @@ local TAB_KEY = "998"
 -- and its own names can't hide Steam's. __pH is not a name a minifier makes.
 local TAB = [[{key:]] .. TAB_KEY .. [[,title:null,strTitle:"Plugins",tab:(0,\4.jsx)(__pH,{n:"HubIcon"}),panel:(0,\4.jsx)(__pH,{n:"HubPanel"}),vrLocation:"manual"}]]
 local WRAPPER = [[var __pH=window.__pluginsHubW||(window.__pluginsHubW=function(R,J){return function(a){]]
-    .. [[var w=window,r=R.useState(0)[1],l=w.PLUGIN_LIST&&w.PLUGIN_LIST["plugins-hub"],P=l&&l[a.n];]]
-    .. [[R.useEffect(function(){if(P)return;var f=function(){r(1)};w.addEventListener("plugins-hub-ready",f);]]
-    .. [[return function(){w.removeEventListener("plugins-hub-ready",f)}},[!P]);]]
+    .. [[var w=window,r=R.useState(0)[1],P=w.PLUGIN_LIST?.["plugins-hub"]?.[a.n];]]
+    .. [[R.useEffect(()=>{if(P)return;var f=()=>r(1);w.addEventListener("plugins-hub-ready",f);]]
+    .. [[return ()=>{w.removeEventListener("plugins-hub-ready",f)}},[!P]);]]
     .. [[return P?(0,J.jsx)(P,{}):null}}(\1,\4));]]
 
 -- Quick Access is a narrow strip, except for Friends: there Steam expands the whole
@@ -81,7 +81,7 @@ local patches = {
         transforms = {
             {
                 match = [[(,activeTab:[\w$]+)$]],
-                replace = [[\1??localStorage.getItem("plugins-hub.default-game-page-tab")]],
+                replace = [[\1??(()=>{try{return localStorage.getItem("plugins-hub.default-game-page-tab")}catch{return null}})()]],
             },
         },
     },

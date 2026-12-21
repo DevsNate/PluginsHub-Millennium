@@ -86,11 +86,12 @@ const [region] = regions;
 
 // A game page opens on the saved tab only when its route names no tab, and the key
 // is the one the frontend writes.
-const gameTab = /,activeTab:(([\w$]+)\?\?localStorage\.getItem\("([^"]+)"\))$/.exec(regions[3]);
+const gameTab = /,activeTab:(([\w$]+)\?\?.*localStorage\.getItem\("([^"]+)"\).*)$/.exec(regions[3]);
 assert.ok(gameTab, `the active tab must fall back to the saved one: ${regions[3]}`);
 assert.ok(regions[3].startsWith('GamepadUI.App.Tab('), 'only the game page');
 assert.ok(readFileSync(fileURLToPath(new URL('../../frontend/game-tab.ts', import.meta.url)), 'utf8').includes(`'${gameTab[3]}'`));
 const activeTab = new Function(gameTab[2], 'localStorage', `return ${gameTab[1]};`);
+assert.equal(activeTab(undefined, { getItem() { throw Error('denied'); } }), null);
 const saved = (value) => ({ getItem: () => value });
 assert.equal(activeTab(undefined, saved('YourStuff')), 'YourStuff');
 assert.equal(activeTab('Community', saved('YourStuff')), 'Community', 'the tab in the route wins');

@@ -23,6 +23,7 @@ declare global {
 const listeners = new Set<() => void>();
 let revision = 0;
 let target: PluginRegistry | undefined;
+let proxy: PluginRegistry | undefined;
 
 const changed = () => {
   revision += 1;
@@ -32,7 +33,7 @@ const changed = () => {
 export function watchRegistry() {
   if (target) return;
   target = window.MILLENNIUM_SIDEBAR_NAVIGATION_PANELS ?? {};
-  window.MILLENNIUM_SIDEBAR_NAVIGATION_PANELS = new Proxy(target, {
+  proxy = new Proxy(target, {
     set(object, key, value) {
       const done = Reflect.set(object, key, value);
       changed();
@@ -44,6 +45,15 @@ export function watchRegistry() {
       return done;
     },
   });
+  window.MILLENNIUM_SIDEBAR_NAVIGATION_PANELS = proxy;
+}
+
+export function stopWatching() {
+  if (target && window.MILLENNIUM_SIDEBAR_NAVIGATION_PANELS === proxy) {
+    window.MILLENNIUM_SIDEBAR_NAVIGATION_PANELS = target;
+  }
+  listeners.clear();
+  target = proxy = undefined;
 }
 
 // For useSyncExternalStore.

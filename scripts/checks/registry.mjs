@@ -33,4 +33,12 @@ unsubscribe();
 window.MILLENNIUM_SIDEBAR_NAVIGATION_PANELS.other = {};
 assert.equal(notified, 4, 'unsubscribed');
 
+registry.stopWatching();
+assert.equal(window.MILLENNIUM_SIDEBAR_NAVIGATION_PANELS, plain);
+registry.watchRegistry();
+const replacement = {};
+window.MILLENNIUM_SIDEBAR_NAVIGATION_PANELS = replacement;
+registry.stopWatching();
+assert.equal(window.MILLENNIUM_SIDEBAR_NAVIGATION_PANELS, replacement);
+
 console.log('Registry check passed.');

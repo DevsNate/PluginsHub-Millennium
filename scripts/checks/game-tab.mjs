@@ -34,4 +34,9 @@ assert.ok(!store.has(KEY));
 
 assert.deepEqual(gameTab.GAME_TAB_OPTIONS.map(({ label }) => label), ['Steam Default', 'Activity', 'Your Stuff', 'Community', 'Game Info']);
 
+Object.defineProperty(globalThis, 'localStorage', { get() { throw Error('denied'); }, configurable: true });
+gameTab.migrateGameTab();
+assert.equal(gameTab.readGameTab(), gameTab.STEAM_DEFAULT);
+assert.equal(gameTab.writeGameTab('Community'), false);
+
 console.log('Game tab check passed.');

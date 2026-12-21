@@ -22,15 +22,27 @@ const EARLIER_VALUES: Record<string, string | null> = {
   'game-info': 'GameInfo',
 };
 
-export const readGameTab = () => localStorage.getItem(STORAGE_KEY) ?? STEAM_DEFAULT;
+export const readGameTab = () => {
+  try {
+    return localStorage.getItem(STORAGE_KEY) ?? STEAM_DEFAULT;
+  } catch {
+    return STEAM_DEFAULT;
+  }
+};
 
 export const writeGameTab = (tab: string) => {
-  if (tab === STEAM_DEFAULT) localStorage.removeItem(STORAGE_KEY);
-  else localStorage.setItem(STORAGE_KEY, tab);
+  try {
+    if (tab === STEAM_DEFAULT) localStorage.removeItem(STORAGE_KEY);
+    else localStorage.setItem(STORAGE_KEY, tab);
+    return true;
+  } catch {
+    return false;
+  }
 };
 
 export const migrateGameTab = () => {
-  const saved = localStorage.getItem(STORAGE_KEY);
-  if (saved === null || !(saved in EARLIER_VALUES)) return;
-  writeGameTab(EARLIER_VALUES[saved] ?? STEAM_DEFAULT);
+  const saved = readGameTab();
+  if (Object.prototype.hasOwnProperty.call(EARLIER_VALUES, saved)) {
+    writeGameTab(EARLIER_VALUES[saved] ?? STEAM_DEFAULT);
+  }
 };

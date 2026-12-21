@@ -21,7 +21,7 @@ import { cloneElement, isValidElement, useMemo, useState, useSyncExternalStore }
 import type { CSSProperties, ReactElement, ReactNode } from 'react';
 import { GAME_TAB_OPTIONS, migrateGameTab, readGameTab, writeGameTab } from './game-tab';
 import { BsGearFill, FaPlug } from './icons';
-import { currentPanels, getRevision, panelName, subscribe, watchRegistry } from './registry';
+import { currentPanels, getRevision, panelName, subscribe, stopWatching, watchRegistry } from './registry';
 import type { PluginPanel } from './registry';
 
 const titleStyles: CSSProperties = {
@@ -159,8 +159,7 @@ const HubSettings = () => {
           rgOptions={GAME_TAB_OPTIONS}
           selectedOption={gameTab}
           onChange={({ data }) => {
-            setGameTab(data);
-            writeGameTab(data);
+            if (writeGameTab(data)) setGameTab(data);
           }}
         />
       </PanelSectionRow>
@@ -185,5 +184,6 @@ export default definePlugin(() => {
     title: 'Plugins Hub',
     icon: <FaPlug />,
     content: <HubSettings />,
+    onDismount: stopWatching,
   };
 });
