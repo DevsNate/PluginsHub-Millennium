@@ -1,19 +1,12 @@
-One Quick Access tab in Steam Big Picture for the panels of all your [Millennium](https://steambrew.app) plugins.
+## What's changed
 
-## Plugins Hub 1.1.1
+- If Steam blocks access to browser storage, game pages open on Steam's default tab. The settings panel now shows a new tab preference only after it saves successfully.
+- Disabling Plugins Hub now stops it from listening for panel changes and restores Millennium's panel list when it's safe to do so.
 
-- Game pages fall back to Steam's default tab if browser storage is blocked. The settings panel only shows a new preference after saving succeeds.
-- Unloading the hub releases its panel subscriptions and restores Millennium's registry when the hub still owns the wrapper.
+## Install or update
 
-## Install
+1. Install [Millennium](https://steambrew.app/) with Starlight support if you haven't already.
+2. Download `plugins-hub.star` from **Assets** and copy it to `Steam/millennium/plugins/`, replacing the previous file if prompted.
+3. Restart Steam and make sure **Plugins Hub** is enabled in Millennium's plugin settings.
 
-1. Download `plugins-hub.star` below.
-2. Put it in `Steam\millennium\plugins\`.
-3. Restart Steam and enable Plugins Hub in Millennium's plugin settings.
-
-## Requirements
-
-- Steam's client from December 2026 or later, in Big Picture mode.
-- A Starlight-capable Millennium.
-
-Tested on Windows with Steam build 1797451042 and a local build of Millennium 3.8.0.
+Requires the December 2026 Steam client or later. Open **Quick Access** in Big Picture and select the plug icon.
